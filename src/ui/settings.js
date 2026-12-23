@@ -2,7 +2,7 @@
 import { h, clear, icon, btn, avatar, toast, modal, confirmDialog, copyText } from './dom.js';
 import { t, setLang, LANGS } from './i18n.js';
 import { npub, nsec, exportBackup } from '../core/keystore.js';
-import { DEFAULT_RELAYS, LIMITS, APP_VERSION } from '../core/config.js';
+import { DEFAULT_RELAYS, LIMITS, APP_VERSION, TURN_PROVIDERS } from '../core/config.js';
 import { isRelayUrl } from '../core/invite.js';
 import { avatarFromFile, pickFile } from './media.js';
 import { applyTheme } from './theme.js';
@@ -149,6 +149,8 @@ function callsPane(m) {
       h('label', { class: 'field' }, h('span', {}, t('turnPass')), cred)),
     toggle(t('relayOnly'), m.settings.relayOnly, (v) => m.updateSettings({ relayOnly: v }), t('relayOnlyHint')),
     h('p', { class: 'muted small' }, t('turnFree')),
+    h('div', { class: 'row-actions', 'data-testid': 'turn-links' }, ...TURN_PROVIDERS.map((p) =>
+      h('a', { class: 'btn ghost small', href: p.url, target: '_blank', rel: 'noopener noreferrer' }, icon('open_in_new'), h('span', {}, p.name)))),
     btn(t('save'), async () => {
       const list = urls.value.split(/[\s,]+/).filter(Boolean);
       if (list.some((u) => !/^turns?:[^\s]+$/.test(u))) { toast(t('turnInvalid'), 'error'); return; }

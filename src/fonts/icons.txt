@@ -255,6 +255,7 @@ ok
 on
 onboard
 online
+open_in_new
 option
 out
 palette

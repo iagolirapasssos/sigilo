@@ -151,6 +151,10 @@ test('keeps the key encrypted and restores from a backup', async ({ browser }) =
   }
   await dan.page.waitForTimeout(400);
   await dan.page.screenshot({ path: `${shots}/10-settings-en.png` });
+  await dan.page.locator('.settings-nav button[data-key=calls]').click();
+  await expect(dan.page.getByTestId('turn-links').locator('a')).toHaveCount(2);
+  await expect(dan.page.getByTestId('turn-links').locator('a').first()).toHaveAttribute('href', /^https:\/\//);
+  await dan.page.screenshot({ path: `${shots}/10b-settings-calls-en.png` });
   await dan.context.close();
 });
 

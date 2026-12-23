@@ -64,3 +64,9 @@ export const REACTIONS = {
 };
 
 export const TIMER_OPTIONS = [0, 300, 3600, 86400, 604800];
+
+// Where to get free TURN credentials (shown in Settings > Calls).
+export const TURN_PROVIDERS = [
+  { name: 'Metered', url: 'https://www.metered.ca/stun-turn' },
+  { name: 'Cloudflare Realtime TURN', url: 'https://developers.cloudflare.com/realtime/turn/' },
+];
