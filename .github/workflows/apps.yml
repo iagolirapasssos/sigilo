@@ -164,7 +164,6 @@ jobs:
         shell: bash
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-          GH_TOKEN: ${{ github.token }}
         run: |
           npm pkg set version=${{ needs.version.outputs.version }}
           npm install --no-audit --no-fund

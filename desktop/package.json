@@ -4,7 +4,10 @@
   "version": "1.0.0",
   "description": "Sigilo: end-to-end encrypted messenger with voice and video calls",
   "main": "main.cjs",
-  "author": "Francisco Iago Lira Passos",
+  "author": {
+    "name": "Francisco Iago Lira Passos",
+    "email": "iagolirapassos@gmail.com"
+  },
   "license": "SEE LICENSE IN LICENSE",
   "private": true,
   "scripts": {
@@ -20,12 +23,28 @@
     "appId": "io.github.iagolirapasssos.sigilo",
     "productName": "Sigilo",
     "artifactName": "Sigilo-${version}-${os}-${arch}.${ext}",
-    "directories": { "output": "release", "buildResources": "build" },
-    "files": ["main.cjs", "app/**/*", "build/icon.png"],
-    "extraMetadata": { "main": "main.cjs" },
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.cjs",
+      "app/**/*",
+      "build/icon.png"
+    ],
+    "extraMetadata": {
+      "main": "main.cjs"
+    },
     "mac": {
       "category": "public.app-category.social-networking",
-      "target": [{ "target": "dmg", "arch": ["universal"] }],
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
       "hardenedRuntime": true,
       "entitlementsInherit": "build/entitlements.mac.plist",
       "entitlements": "build/entitlements.mac.plist",
@@ -34,8 +53,35 @@
         "NSMicrophoneUsageDescription": "Sigilo uses the microphone for calls and voice messages."
       }
     },
-    "win": { "target": [{ "target": "nsis", "arch": ["x64", "arm64"] }] },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "perMachine": false },
-    "linux": { "category": "Network;InstantMessaging", "target": ["AppImage", "deb"], "maintainer": "Francisco Iago Lira Passos" }
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false
+    },
+    "linux": {
+      "category": "Network;InstantMessaging",
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "maintainer": "Francisco Iago Lira Passos"
+    },
+    "publish": null
+  },
+  "homepage": "https://github.com/iagolirapasssos/sigilo",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/iagolirapasssos/sigilo.git"
   }
 }
