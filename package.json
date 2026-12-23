@@ -1,6 +1,6 @@
 {
   "name": "sigilo",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Sigilo: end-to-end encrypted messenger with private chats, groups and voice/video calls. Runs in the browser, no server.",
   "scripts": {
     "dev": "vite",

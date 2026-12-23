@@ -395,6 +395,7 @@ export class Messenger extends Emitter {
     if (chat.type === 'local') {
       msg.status = 'sent';
       await this.store.put('messages', msg);
+      this.emit('message-update', { chatId: chat.id, msg });
       this.emit('local-message', { chat, msg });
       return msg;
     }

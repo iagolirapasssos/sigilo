@@ -1,7 +1,7 @@
 // Defaults and protocol constants.
 
 export const APP_NAME = 'Sigilo';
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';
 // Public address used in contact links made inside the phone and desktop apps.
 export const PUBLIC_URL = 'https://iagolirapasssos.github.io/sigilo/';
 
