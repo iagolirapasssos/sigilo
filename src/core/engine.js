@@ -127,6 +127,7 @@ export class Messenger extends Emitter {
   /* ------------------------------------------------------------------ names */
 
   displayName(pk) {
+    if (!isHex64(pk)) return '';
     if (pk === this.pubkey) return this.profile.name || 'Me';
     const c = this.contacts.get(pk);
     return c?.alias || c?.name || shortKey(pk);
