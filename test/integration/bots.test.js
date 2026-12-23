@@ -1,5 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { rmSync } from 'node:fs';
+import { rmSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const dir = mkdtempSync(join(tmpdir(), 'sigilo-bots-'));
 import { startRelay } from '../relay.mjs';
 import { client, waitFor, lastMsgs } from '../helpers.js';
 import { createBot, newBotKey } from '../../bot/index.js';
@@ -7,7 +11,7 @@ import { parseCommand, optionsFor, cleanCommands, cleanButtons } from '../../src
 
 let relay; const stops = [];
 beforeAll(async () => { relay = await startRelay(0); });
-afterAll(async () => { for (const s of stops) s(); await relay.close(); rmSync('test-results/bot-a.json', { force: true }); rmSync('test-results/bot-b.json', { force: true }); });
+afterAll(async () => { for (const s of stops) s(); await relay.close(); rmSync(dir, { recursive: true, force: true }); });
 
 describe('command parsing', () => {
   it('accepts / and \\ and quoted words', () => {
@@ -25,7 +29,7 @@ describe('command parsing', () => {
 
 describe('bots', () => {
   it('answers commands in a private chat, with cards and buttons', async () => {
-    const bot = await createBot({ secretKey: newBotKey(), name: 'Ping Bot', relays: [relay.url], dataFile: 'test-results/bot-a.json', welcome: 'Hi!' });
+    const bot = await createBot({ secretKey: newBotKey(), name: 'Ping Bot', relays: [relay.url], dataFile: join(dir, 'bot-a.json'), welcome: 'Hi!' });
     bot.command({ name: 'ping', description: 'Answers pong' }, (ctx) => ctx.reply('pong'));
     bot.command({ name: 'poll', description: 'Poll', options: [{ name: 'question' }] }, (ctx) => ctx.reply({
       embed: { title: 'Poll', description: ctx.options.question }, buttons: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }],
@@ -63,7 +67,7 @@ describe('bots', () => {
 
   it('works inside groups and remembers what it already answered after a restart', async () => {
     const key = newBotKey();
-    let bot = await createBot({ secretKey: key, name: 'Group Bot', relays: [relay.url], dataFile: 'test-results/bot-b.json' });
+    let bot = await createBot({ secretKey: key, name: 'Group Bot', relays: [relay.url], dataFile: join(dir, 'bot-b.json') });
     let count = 0;
     bot.command({ name: 'hello', description: 'Says hello' }, (ctx) => { count++; return ctx.reply(`Hello, ${ctx.fromName}!`); });
     await bot.start();
@@ -82,7 +86,7 @@ describe('bots', () => {
     expect(count).toBe(1);
 
     bot.stop();
-    bot = await createBot({ secretKey: key, name: 'Group Bot', relays: [relay.url], dataFile: 'test-results/bot-b.json' });
+    bot = await createBot({ secretKey: key, name: 'Group Bot', relays: [relay.url], dataFile: join(dir, 'bot-b.json') });
     bot.command({ name: 'hello', description: 'Says hello' }, (ctx) => { count++; return ctx.reply('again'); });
     await bot.start();
     stops.push(() => bot.stop());

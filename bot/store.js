@@ -1,6 +1,7 @@
 // A small file-backed store with the same methods as the browser's IndexedDB store,
 // so the messenger core runs unchanged in Node.js. Messages are trimmed to the newest 2000.
-import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 const KEY_PATH = { contacts: 'pubkey', chats: 'id', messages: 'id', outbox: 'id', calls: 'id' };
 const PERSIST = ['kv', 'contacts', 'chats', 'messages', 'seen', 'outbox'];
@@ -32,6 +33,7 @@ export class JsonStore {
     this.data.messages = new Map(msgs.map((m) => [m.id, m]));
     const out = {};
     for (const s of PERSIST) out[s] = Object.fromEntries(this.data[s]);
+    mkdirSync(dirname(this.file), { recursive: true });
     writeFileSync(this.file + '.tmp', JSON.stringify(out));
     renameSync(this.file + '.tmp', this.file);
   }
