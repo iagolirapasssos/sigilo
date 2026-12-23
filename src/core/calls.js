@@ -112,27 +112,28 @@ export class CallManager extends Emitter {
 
   /* --------------------------------------------------------------- peers */
 
-  peer(pk) {
+  /** Creates the connection to one person. The side that offers adds the audio and video slots;
+   *  the side that answers reuses the slots from the offer (see attachLocal). */
+  peer(pk, { offerer = false } = {}) {
     const call = this.call;
     let p = call.peers.get(pk);
     if (p) return p;
     const pc = new this.RTC(this.iceConfig());
-    p = { pk, pc, stream: null, state: 'new', pendingIce: [], videoOn: false };
+    p = { pk, pc, stream: null, state: 'new', pendingIce: [], audioSender: null, videoSender: null };
     call.peers.set(pk, p);
-    const audio = pc.addTransceiver('audio', { direction: 'sendrecv', streams: [call.local] });
-    const video = pc.addTransceiver('video', { direction: 'sendrecv', streams: [call.local] });
-    const at = call.local.getAudioTracks()[0];
-    const vt = call.local.getVideoTracks()[0];
-    if (at) audio.sender.replaceTrack(at);
-    if (vt) video.sender.replaceTrack(vt);
-    p.audioSender = audio.sender;
-    p.videoSender = video.sender;
+    if (offerer) {
+      const audio = pc.addTransceiver('audio', { direction: 'sendrecv', streams: [call.local] });
+      const video = pc.addTransceiver('video', { direction: 'sendrecv', streams: [call.local] });
+      p.audioSender = audio.sender;
+      p.videoSender = video.sender;
+      this.sendLocalTracks(p);
+    }
     pc.onicecandidate = (e) => {
       if (e.candidate) this.m.sendSignal([pk], { t: 'ice', call: call.id, chat: call.chatId, cand: e.candidate.toJSON ? e.candidate.toJSON() : e.candidate }).catch(() => {});
     };
     pc.ontrack = (e) => {
-      p.stream = e.streams[0] || p.stream || new MediaStream([e.track]);
-      if (!e.streams[0] && p.stream && !p.stream.getTracks().includes(e.track)) p.stream.addTrack(e.track);
+      if (!p.stream) p.stream = e.streams[0] || new MediaStream();
+      if (!p.stream.getTracks().includes(e.track)) p.stream.addTrack(e.track);
       this.emit('update', call);
     };
     pc.onconnectionstatechange = () => {
@@ -149,6 +150,27 @@ export class CallManager extends Emitter {
       this.emit('update', call);
     };
     return p;
+  }
+
+  sendLocalTracks(p) {
+    const call = this.call;
+    const at = call.local.getAudioTracks()[0] || null;
+    const vt = (call.screen ? call.screenStream?.getVideoTracks()[0] : call.local.getVideoTracks()[0]) || null;
+    p.audioSender?.replaceTrack(at);
+    p.videoSender?.replaceTrack(vt);
+  }
+
+  /** Answering side: take the audio and video slots from the offer and send on them too. */
+  attachLocal(p) {
+    for (const t of p.pc.getTransceivers()) {
+      const kind = t.receiver?.track?.kind;
+      if (kind !== 'audio' && kind !== 'video') continue;
+      t.direction = 'sendrecv';
+      if (kind === 'audio' && !p.audioSender) p.audioSender = t.sender;
+      if (kind === 'video' && !p.videoSender) p.videoSender = t.sender;
+    }
+    try { p.pc.getTransceivers().forEach((t) => t.sender.setStreams?.(this.call.local)); } catch { /* optional */ }
+    this.sendLocalTracks(p);
   }
 
   dropPeer(pk) {
@@ -197,7 +219,7 @@ export class CallManager extends Emitter {
         clearTimeout(call.ringTimer);
         call.state = call.state === 'active' ? 'active' : 'connecting';
         if (!call.startedAt) call.startedAt = Date.now();
-        const p = this.peer(from);
+        const p = this.peer(from, { offerer: true });
         const offer = await p.pc.createOffer();
         await p.pc.setLocalDescription(offer);
         await this.m.sendSignal([from], { t: 'offer', call: call.id, chat: call.chatId, sdp: p.pc.localDescription.sdp });
@@ -206,13 +228,17 @@ export class CallManager extends Emitter {
       }
       case 'offer': {
         if (!call || call.id !== data.call || call.state === 'ringing-in' || typeof data.sdp !== 'string') return;
-        const p = this.peer(from);
-        if (p.pc.signalingState === 'have-local-offer') {
-          // Both sides offered at once: the side with the larger key gives way.
+        let p = call.peers.get(from);
+        if (p && p.pc.signalingState === 'have-local-offer') {
+          // Both sides offered at once: the side with the larger key gives way and starts over as the answering side.
           if (this.m.pubkey < from) return;
-          await p.pc.setLocalDescription({ type: 'rollback' });
+          try { p.pc.close(); } catch { /* ignore */ }
+          call.peers.delete(from);
+          p = null;
         }
+        if (!p) p = this.peer(from);
         await p.pc.setRemoteDescription({ type: 'offer', sdp: data.sdp });
+        this.attachLocal(p);
         await this.flushIce(p);
         const answer = await p.pc.createAnswer();
         await p.pc.setLocalDescription(answer);
@@ -268,7 +294,7 @@ export class CallManager extends Emitter {
       const s = await this.media.getUserMedia({ video: { facingMode: call.facing } });
       vt = s.getVideoTracks()[0];
       call.local.addTrack(vt);
-      for (const p of call.peers.values()) await p.videoSender.replaceTrack(vt);
+      for (const p of call.peers.values()) await p.videoSender?.replaceTrack(vt);
       call.cameraOff = false;
       call.media = 'video';
     } else {
@@ -287,7 +313,7 @@ export class CallManager extends Emitter {
     const old = call.local.getVideoTracks()[0];
     if (old) { call.local.removeTrack(old); old.stop(); }
     call.local.addTrack(vt);
-    for (const p of call.peers.values()) await p.videoSender.replaceTrack(vt);
+    for (const p of call.peers.values()) await p.videoSender?.replaceTrack(vt);
     this.emit('update', call);
   }
 
@@ -298,14 +324,14 @@ export class CallManager extends Emitter {
       call.screenStream?.getTracks().forEach((t) => t.stop());
       call.screen = false;
       const vt = call.local.getVideoTracks()[0] || null;
-      for (const p of call.peers.values()) await p.videoSender.replaceTrack(vt);
+      for (const p of call.peers.values()) await p.videoSender?.replaceTrack(vt);
     } else {
       const s = await this.media.getDisplayMedia({ video: true, audio: false });
       const st = s.getVideoTracks()[0];
       call.screenStream = s;
       call.screen = true;
       st.onended = () => { if (this.call === call && call.screen) this.toggleScreen(); };
-      for (const p of call.peers.values()) await p.videoSender.replaceTrack(st);
+      for (const p of call.peers.values()) await p.videoSender?.replaceTrack(st);
     }
     this.emit('update', call);
   }

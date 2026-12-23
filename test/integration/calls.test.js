@@ -12,8 +12,9 @@ class FakeStream {
 }
 globalThis.MediaStream = FakeStream;
 class FakePC {
-  constructor() { this.signalingState = 'stable'; this.connectionState = 'new'; this.remoteDescription = null; }
-  addTransceiver() { return { sender: { replaceTrack: async () => {} } }; }
+  constructor() { this.signalingState = 'stable'; this.connectionState = 'new'; this.remoteDescription = null; this.tr = []; }
+  addTransceiver(kind) { const t = { receiver: { track: { kind } }, sender: { track: null, replaceTrack: async (x) => { t.sender.track = x; } }, direction: 'sendrecv' }; this.tr.push(t); return t; }
+  getTransceivers() { return this.tr; }
   async createOffer() { return { type: 'offer', sdp: 'v=0 offer' }; }
   async createAnswer() { return { type: 'answer', sdp: 'v=0 answer' }; }
   async setLocalDescription(d) {
@@ -21,7 +22,7 @@ class FakePC {
     this.localDescription = d; this.signalingState = d.type === 'offer' ? 'have-local-offer' : 'stable';
     if (d.type === 'answer') this.connect();
   }
-  async setRemoteDescription(d) { this.remoteDescription = d; this.signalingState = d.type === 'offer' ? 'have-remote-offer' : 'stable'; if (d.type === 'answer') this.connect(); }
+  async setRemoteDescription(d) { if (d.type === 'offer' && !this.tr.length) { this.addTransceiver('audio').direction = 'recvonly'; this.addTransceiver('video').direction = 'recvonly'; } this.remoteDescription = d; this.signalingState = d.type === 'offer' ? 'have-remote-offer' : 'stable'; if (d.type === 'answer') this.connect(); }
   connect() { setTimeout(() => { this.connectionState = 'connected'; this.onconnectionstatechange?.(); }, 10); }
   async addIceCandidate() {}
   close() { this.closed = true; }
@@ -46,6 +47,10 @@ describe('call signalling', () => {
     expect(rang.media).toBe('video');
     await cb.accept(true);
     await waitFor(() => ca.call?.state === 'active' && cb.call?.state === 'active');
+    // The answering side sends its own camera and microphone on the offer's slots.
+    const bp = [...cb.call.peers.values()][0];
+    expect(bp.pc.getTransceivers()).toHaveLength(2);
+    expect(bp.pc.getTransceivers().every((t) => t.direction === 'sendrecv' && t.sender.track)).toBe(true);
     await ca.hangup();
     await waitFor(() => !cb.call);
     const logs = (await a.messages('dm:' + b.pubkey)).filter((m) => m.kind === 'call');

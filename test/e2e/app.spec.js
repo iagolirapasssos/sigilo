@@ -30,6 +30,13 @@ async function addByLink(page, link) {
   await expect(page.getByTestId('composer')).toBeVisible();
 }
 
+// Every icon must render as one glyph; an icon missing from the bundled font shows up as wide text.
+async function checkIcons(page) {
+  const bad = await page.evaluate(() => [...document.querySelectorAll('.ms')]
+    .filter((el) => el.offsetParent && el.getBoundingClientRect().width > 48).map((el) => el.textContent));
+  expect(bad, 'icons missing from the font').toEqual([]);
+}
+
 async function send(page, text) {
   await page.getByTestId('composer').fill(text);
   await page.getByTestId('send').click();
@@ -61,11 +68,14 @@ test('two people chat, call each other and share a group', async ({ browser }) =
   // Bia's first message shows as read (blue ticks) once Ana opened it.
   await expect(bia.page.locator('.msg.out .tick.read').first()).toBeVisible();
   await ana.page.screenshot({ path: `${shots}/02-chat-pt.png` });
+  await checkIcons(ana.page);
   await bia.page.screenshot({ path: `${shots}/03-chat-mobile-en.png` });
 
   // Safety numbers match on both sides.
   await ana.page.locator('.chat-title').click();
   const n1 = await ana.page.getByTestId('safety-number').innerText();
+  await ana.page.waitForTimeout(400);
+  await checkIcons(ana.page);
   await ana.page.screenshot({ path: `${shots}/04-contact-info-pt.png` });
   await ana.page.keyboard.press('Escape');
   await bia.page.locator('.chat-title').click();
@@ -84,6 +94,7 @@ test('two people chat, call each other and share a group', async ({ browser }) =
     await expect(p.locator('.tile.has-video[data-testid=tile-remote]')).toBeVisible({ timeout: 30000 });
   }
   await ana.page.waitForTimeout(1500);
+  await checkIcons(ana.page);
   await ana.page.screenshot({ path: `${shots}/06-video-call-pt.png` });
   await bia.page.screenshot({ path: `${shots}/07-video-call-mobile-en.png` });
   await bia.page.getByTestId('call-hangup').click();
@@ -131,7 +142,11 @@ test('keeps the key encrypted and restores from a backup', async ({ browser }) =
   const leaked = await dan.page.evaluate(() => JSON.stringify(localStorage));
   expect(leaked).not.toMatch(/nsec1|ncryptsec/);
   await dan.page.locator('.me-btn').click();
-  await dan.page.locator('.settings-nav button[data-key=account]').click();
+  for (const key of ['profile', 'privacy', 'calls', 'network', 'appearance', 'apps', 'about', 'account']) {
+    await dan.page.locator(`.settings-nav button[data-key=${key}]`).click();
+    await checkIcons(dan.page);
+  }
+  await dan.page.waitForTimeout(400);
   await dan.page.screenshot({ path: `${shots}/10-settings-en.png` });
   await dan.context.close();
 });

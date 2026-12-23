@@ -5,10 +5,8 @@ import { readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 const files = [...readdirSync('src/ui').map((f) => 'src/ui/' + f), 'src/core/config.js', 'src/main.js'];
 const names = new Set();
 for (const f of files) {
-  for (const line of readFileSync(f, 'utf8').split('\n')) {
-    if (!/icon|btn\(|REACTIONS|: '|\['[a-z_]+', '/.test(line)) continue;
-    for (const m of line.matchAll(/'([a-z][a-z0-9_]{1,40})'/g)) names.add(m[1]);
-  }
+  // Every quoted snake_case word is a candidate; names that are not icons are simply ignored by Google Fonts.
+  for (const m of readFileSync(f, 'utf8').matchAll(/'([a-z][a-z0-9_]{1,40})'/g)) names.add(m[1]);
 }
 const list = [...names].sort();
 const url = 'https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&icon_names=' + list.join(',') + '&display=block';
