@@ -517,8 +517,15 @@ export class Messenger extends Emitter {
     await this.saveChat(chat);
     await this.addSystem(chat, { event: 'created', by: this.pubkey, value: chat.name });
     await this.sendGroupControl(chat, 'create', list);
+    await this.shareProfileInGroup(chat, list);
     await this.replayOrphans(gid);
     return chat;
+  }
+
+  /** Group members who are not my contacts still need my name and photo to see who is talking. */
+  async shareProfileInGroup(chat, members) {
+    const others = members.filter((p) => p !== this.pubkey && !this.isAccepted(p));
+    if (others.length && !chat.request) await this.sendProfile(others);
   }
 
   async sendGroupControl(chat, action, recipients, extra = {}) {
@@ -552,6 +559,7 @@ export class Messenger extends Emitter {
     chat.version = (chat.version || 1) + 1;
     await this.saveChat(chat);
     await this.describeGroupChange(chat, before, chat, this.pubkey);
+    await this.shareProfileInGroup(chat, chat.members.filter((p) => !before.members.includes(p)));
     // Removed members also get the update so they know they are out.
     const recipients = [...new Set([...before.members, ...chat.members])];
     await this.sendGroupControl(chat, 'update', recipients);
@@ -861,6 +869,7 @@ export class Messenger extends Emitter {
       await this.saveChat(chat);
       await this.addSystem(chat, { event: 'created', by: from, value: chat.name });
       if (!members.includes(this.pubkey)) await this.addSystem(chat, { event: 'removed', by: from, target: this.pubkey });
+      else await this.shareProfileInGroup(chat, members);
       await this.replayOrphans(gid);
       return;
     }
@@ -872,6 +881,7 @@ export class Messenger extends Emitter {
     chat.left = !members.includes(this.pubkey);
     await this.saveChat(chat);
     await this.describeGroupChange(chat, before, chat, from);
+    if (!chat.left) await this.shareProfileInGroup(chat, members.filter((p) => !before.members.includes(p)));
   }
 
   onTyping(rumor, self) {

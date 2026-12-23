@@ -122,6 +122,9 @@ test('two people chat, call each other and share a group', async ({ browser }) =
   await caio.page.getByTestId('chat-row').filter({ hasText: 'Turma 8A' }).click();
   await caio.page.locator('[data-testid=request-banner] .btn.primary').click();
   await expect(caio.page.getByTestId('msg').filter({ hasText: 'Oi turma' })).toBeVisible();
+  // Caio and Bia are not contacts, but they still see each other's names in the group.
+  await expect(caio.page.locator('.sender').filter({ hasText: 'Bia' })).toBeVisible();
+  await expect(caio.page.locator('.chat-head')).not.toContainText('null');
   await caio.page.screenshot({ path: `${shots}/08-group-es.png` });
 
   // Group voice call with three people.

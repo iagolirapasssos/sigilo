@@ -239,7 +239,7 @@ class AppUI {
     this.subEl = h('span', { class: 'chat-sub' }, sub);
     this.subDefault = sub;
     const canCall = this.calls.supported && this.m.canSend(chat) && !chat.request;
-    clear(this.headerEl).append(
+    clear(this.headerEl).append(...[
       iconBtn('arrow_back', t('back'), () => this.closeChat(), 'back-btn'),
       h('button', { class: 'chat-title', type: 'button', onclick: () => this.info(chat) },
         avatar(name, this.m.chatAvatar(chat), chat.peer || chat.gid, 'sm', chat.type === 'group'),
@@ -247,7 +247,7 @@ class AppUI {
       canCall ? iconBtn('call', t('voiceCall'), () => this.startCall('audio'), 'tid-call') : null,
       canCall ? iconBtn('videocam', t('videoCall'), () => this.startCall('video'), 'tid-video') : null,
       iconBtn('more_vert', t('more'), (e) => this.chatOptions(e.currentTarget, chat)),
-    );
+    ].filter(Boolean));
   }
 
   chatOptions(anchor, chat) {

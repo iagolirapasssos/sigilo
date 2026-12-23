@@ -27,6 +27,8 @@ describe('groups', () => {
 
     await b.sendText(g.id, 'olá grupo');
     for (const x of [a, c]) await waitFor(async () => (await lastMsgs(x, g.id)).some((m) => m.text === 'olá grupo'));
+    // B and C are not contacts, but each sees the other's name in the group.
+    await waitFor(() => c.displayName(b.pubkey) === 'Bruno' && b.displayName(c.pubkey) === 'Carla');
   });
 
   it('only admins can change the group, and removed members are told', async () => {
