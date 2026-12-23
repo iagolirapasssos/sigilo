@@ -11,6 +11,12 @@ import { applyTheme } from './ui/theme.js';
 import { h, toast, confirmDialog } from './ui/dom.js';
 import { backupDialog } from './ui/settings.js';
 import { isNative, nativeNotify } from './ui/platform.js';
+import { BotHost } from './ui/bothost.js';
+import { editBot } from './ui/botbuilder.js';
+import { setupOfficialBot } from './ui/official-bot.js';
+import { makeInvite } from './core/invite.js';
+import { PUBLIC_URL } from './core/config.js';
+import { copyText } from './ui/dom.js';
 
 const root = document.getElementById('app');
 let deferredInstall = null;
@@ -78,8 +84,20 @@ async function launch(store, sk, extra = {}) {
     setPassword: async (pw) => { await saveIdentity(store, sk, pw || undefined); locked = !!pw; },
     wipe: () => { m.stop(); wipe(store); },
   };
+  const botHost = new BotHost(m);
+  hooks.botHost = botHost;
   const ui = startApp(root, m, calls, hooks);
+  hooks.ui = ui;
   window.sigiloUI = ui;
+  botHost.startAll().catch((e) => console.warn('bots', e));
+  setupOfficialBot(m, ui, {
+    newBot: () => editBot(botHost, ui, null),
+    openBots: () => ui.settings('bots'),
+    listBots: () => botHost.list(),
+    backup: () => backupDialog(sk),
+    addContact: () => ui.addContactDialog(),
+    copyInvite: () => copyText(makeInvite(isNative() ? PUBLIC_URL : location.href, { pubkey: m.pubkey, name: m.profile.name, relays: m.settings.relays.slice(0, 3) })),
+  }).catch((e) => console.warn('official bot', e));
 
   const notify = ({ title, body, chatId, tag, requireInteraction }) => {
     if (!document.hidden && ui.chatId === chatId) return;

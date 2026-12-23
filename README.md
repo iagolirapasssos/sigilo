@@ -25,6 +25,7 @@ Sigilo is a messenger in the style of WhatsApp and Telegram that runs entirely i
 - **Disappearing messages** (5 minutes to 1 week), **read receipts** and **typing indicators** (both can be turned off).
 - **Message requests**: people who are not your contacts land in a separate tab until you accept them. **Blocking** is silent.
 - **Safety numbers** and **QR codes** to check, in person, that nobody is in the middle.
+- **Bots, like on Discord**: commands with `/` (or `\`), cards and buttons, in private chats and groups. The official **Sigilo** bot is built in; make your own without code in the app or in JavaScript with [`sigilo/bot`](bot/README.md), and run it for free on GitHub Actions.
 - **No phone number or e-mail.** Your account is a key made on your device. Add people with a link or a QR code.
 - **Several devices**: restore your backup on another device and your history comes back from the relays.
 - **Encrypted backup** (NIP-49) and an optional **password lock** for the app.
@@ -114,6 +115,7 @@ Project layout:
 ```
 src/core/      protocol, encryption, relays, chats, groups, files, calls (no UI; tested in Node)
 src/ui/        interface (no framework), translations in src/ui/strings.js
+bot/           Node.js library for bots (import from 'sigilo/bot'), with an example
 test/          unit, integration (local relay) and end-to-end (Playwright) tests
 android/ ios/  Capacitor projects
 desktop/       Electron app
@@ -141,6 +143,7 @@ Contact: Francisco Iago Lira Passos (Prof. Iago Lira), iagolirapassos@gmail.com
 O **Sigilo** é um mensageiro no estilo do WhatsApp e do Telegram que roda inteiro no navegador, hospedado de graça no GitHub Pages. Não há servidor para manter: as mensagens criptografadas passam por retransmissores públicos e gratuitos do Nostr, e as chamadas vão direto entre os aparelhos pelo WebRTC.
 
 - Conversas privadas com texto, fotos, áudios e arquivos; grupos com administradores; chamadas de voz e vídeo, também em grupo (até 8 pessoas).
+- Bots como no Discord: comandos com `/` (ou `\`), cartões e botões. O bot oficial **Sigilo** já vem no app; crie o seu sem programar (Configurações > Bots) ou em JavaScript com [`sigilo/bot`](bot/README.md).
 - Criptografia de ponta a ponta em tudo (NIP-44 e envelopes NIP-59), mensagens temporárias, confirmação de leitura, pedidos de mensagem e bloqueio.
 - Sem número de telefone: a conta é uma chave criada no seu aparelho. Adicione pessoas por link ou QR code e confira o número de segurança.
 - Backup criptografado e bloqueio com senha. Interface em português, inglês e espanhol.

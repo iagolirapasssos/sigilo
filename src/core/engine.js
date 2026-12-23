@@ -8,6 +8,7 @@ import { encryptFile, chunkEvents, decryptFile, cleanFileMeta } from './attachme
 import { Emitter, nowSec, isHex64, clampText, safeJson, randomHex } from './util.js';
 import { isRelayUrl } from './invite.js';
 import { npub } from './keystore.js';
+import { cleanCommands, richTags, readRich } from './bots.js';
 
 export const DEFAULT_SETTINGS = {
   relays: DEFAULT_RELAYS,
@@ -28,8 +29,9 @@ const cleanName = (n) => clampText(typeof n === 'string' ? n.replace(/[\u0000-\u
 const RECEIPT_RANK = { delivered: 1, read: 2 };
 
 export class Messenger extends Emitter {
-  constructor(store, sk, settings, profile) {
+  constructor(store, sk, settings, profile, opts = {}) {
     super();
+    this.opts = { autoAccept: false, ...opts };
     this.store = store;
     this.sk = sk;
     this.pubkey = getPublicKey(sk);
@@ -44,10 +46,10 @@ export class Messenger extends Emitter {
     this.transport = null;
   }
 
-  static async open(store, sk) {
+  static async open(store, sk, opts) {
     const settings = (await store.kv('settings')) || {};
     const profile = await store.kv('profile');
-    const m = new Messenger(store, sk, settings, profile);
+    const m = new Messenger(store, sk, settings, profile, opts);
     for (const c of await store.all('contacts')) m.contacts.set(c.pubkey, c);
     for (const c of await store.all('chats')) m.chats.set(c.id, c);
     return m;
@@ -112,6 +114,7 @@ export class Messenger extends Emitter {
 
   async setProfile(p) {
     this.profile = { name: cleanName(p.name), about: clampText(p.about || '', LIMITS.ABOUT), avatar: cleanAvatar(p.avatar) };
+    if (p.bot || this.profile.bot) { this.profile.bot = true; this.profile.commands = cleanCommands(p.commands ?? this.profile.commands); }
     await this.store.setKv('profile', this.profile);
     const peers = [...this.contacts.values()].filter((c) => c.status === 'accepted').map((c) => c.pubkey);
     await this.sendProfile(peers);
@@ -135,11 +138,12 @@ export class Messenger extends Emitter {
 
   chatName(chat) {
     if (!chat) return '';
+    if (chat.type === 'local') return chat.name;
     return chat.type === 'group' ? chat.name || 'Group' : this.displayName(chat.peer);
   }
 
   chatAvatar(chat) {
-    if (chat.type === 'group') return chat.avatar || '';
+    if (chat.type === 'group' || chat.type === 'local') return chat.avatar || '';
     return this.contacts.get(chat.peer)?.avatar || '';
   }
 
@@ -253,6 +257,7 @@ export class Messenger extends Emitter {
   }
 
   participants(chat) {
+    if (chat.type === 'local') return [];
     return chat.type === 'group' ? chat.members.filter((p) => p !== this.pubkey) : [chat.peer];
   }
 
@@ -288,7 +293,7 @@ export class Messenger extends Emitter {
     const chat = this.chats.get(chatId);
     if (!chat) return;
     if (chat.unread) { chat.unread = 0; await this.saveChat(chat); }
-    if (chat.request) return;
+    if (chat.request || chat.type === 'local') return;
     const msgs = await this.store.messages(chatId, { limit: 100 });
     const bySender = new Map();
     for (const m of msgs) {
@@ -324,6 +329,12 @@ export class Messenger extends Emitter {
     return { delivered, total: wraps.filter((w) => w.pk !== this.pubkey).length };
   }
 
+  /** Sends a rumor to everyone in a chat. Local chats (the built-in bot) never leave the device. */
+  async deliverChat(chat, rumor, opts = {}) {
+    if (chat.type === 'local') return { delivered: 0, total: 0 };
+    return this.deliver(rumor, this.participants(chat), opts);
+  }
+
   async flushOutbox() {
     if (!this.transport) return;
     const rows = await this.store.all('outbox');
@@ -355,6 +366,7 @@ export class Messenger extends Emitter {
 
   canSend(chat) {
     if (!chat || chat.left) return false;
+    if (chat.type === 'local') return true;
     if (chat.type === 'dm') return !this.isBlocked(chat.peer);
     return chat.members.includes(this.pubkey);
   }
@@ -380,11 +392,66 @@ export class Messenger extends Emitter {
     await this.store.put('messages', msg);
     await this.touchChat(chat, msg, false);
     this.emit('message', { chatId: chat.id, msg });
+    if (chat.type === 'local') {
+      msg.status = 'sent';
+      await this.store.put('messages', msg);
+      this.emit('local-message', { chat, msg });
+      return msg;
+    }
     if (chat.request) await this.acceptRequest(chat.id);
     const res = await this.deliver(rumor, this.participants(chat), { expiration: exp, msgId: msg.id });
     msg.status = res.delivered > 0 || res.total === 0 ? 'sent' : 'queued';
     await this.store.put('messages', msg);
     this.emit('message-update', { chatId: chat.id, msg });
+    return msg;
+  }
+
+  /** Text with an optional card (embed) and buttons, as bots send. */
+  async sendRich(chatId, { text = '', embed, buttons, replyTo } = {}) {
+    const chat = this.chats.get(chatId);
+    const body = clampText(String(text || '').trim(), LIMITS.TEXT);
+    const extraTags = richTags({ embed, buttons });
+    if (!this.canSend(chat) || (!body && !extraTags.length)) return null;
+    const rich = readRich((n) => extraTags.find((t) => t[0] === n)?.[1]);
+    const fallback = body || rich.embed?.title || rich.embed?.description || '';
+    return this.sendChatRumor(chat, {
+      content: fallback, replyTo, extraTags,
+      local: { kind: 'text', text: body, embed: rich.embed, buttons: rich.buttons },
+    });
+  }
+
+  /** A press on a bot's button. Goes only to the bot that sent the message. */
+  async pressButton(chatId, msgId, buttonId) {
+    const chat = this.chats.get(chatId);
+    const msg = await this.store.get('messages', msgId);
+    if (!chat || !msg || !msg.buttons?.some((b) => b.id === buttonId) || !this.canSend(chat)) return;
+    if (chat.type === 'local') { this.emit('local-interaction', { chat, msg, button: buttonId }); return; }
+    const tags = [['e', msgId], ['p', msg.from]];
+    if (chat.type === 'group') tags.push(['g', chat.gid]);
+    const rumor = createRumor({ kind: KIND.INTERACTION, content: buttonId, tags }, this.sk);
+    await this.deliver(rumor, [msg.from], { includeSelf: false });
+  }
+
+  /** The built-in, on-device chat of the official bot. */
+  async ensureLocalChat(id, { name, avatar = '' }) {
+    let chat = this.chats.get(id);
+    if (!chat) {
+      chat = { id, type: 'local', name, avatar, unread: 0, muted: false, pinned: false, archived: false, timer: 0, request: false, updatedAt: Date.now(), last: null, official: true };
+      await this.saveChat(chat);
+      return { chat, created: true };
+    }
+    return { chat, created: false };
+  }
+
+  async addLocalReply(chatId, { text = '', embed, buttons, from = 'official' } = {}) {
+    const chat = this.chats.get(chatId);
+    if (!chat) return null;
+    const tags = richTags({ embed, buttons });
+    const rich = readRich((n) => tags.find((t) => t[0] === n)?.[1]);
+    const msg = { id: 'local:' + randomHex(12), chatId, from, ts: Date.now(), kind: 'text', text: clampText(text, LIMITS.TEXT), embed: rich.embed, buttons: rich.buttons, receipts: {}, reactions: {}, expiresAt: 0 };
+    await this.store.put('messages', msg);
+    await this.touchChat(chat, msg, true);
+    this.emit('message', { chatId, msg });
     return msg;
   }
 
@@ -439,7 +506,7 @@ export class Messenger extends Emitter {
     const key = reaction && REACTIONS[reaction] ? reaction : '';
     await this.updateMessage(msgId, (m) => { if (key) m.reactions[this.pubkey] = key; else delete m.reactions[this.pubkey]; });
     const rumor = createRumor({ kind: KIND.REACTION, content: key, tags: this.chatTags(chat, [['e', msgId]]) }, this.sk);
-    await this.deliver(rumor, this.participants(chat), { expiration: this.expirationFor(chat) });
+    await this.deliverChat(chat, rumor, { expiration: this.expirationFor(chat) });
   }
 
   async deleteForEveryone(chatId, msgId) {
@@ -448,7 +515,7 @@ export class Messenger extends Emitter {
     if (!m || m.from !== this.pubkey || !this.canSend(chat)) return;
     await this.applyDelete(m);
     const rumor = createRumor({ kind: KIND.DELETE, content: '', tags: this.chatTags(chat, [['e', msgId]]) }, this.sk);
-    await this.deliver(rumor, this.participants(chat));
+    await this.deliverChat(chat, rumor);
   }
 
   async deleteForMe(msgId) {
@@ -466,7 +533,7 @@ export class Messenger extends Emitter {
     if (!body || !m || m.from !== this.pubkey || m.kind !== 'text' || !this.canSend(chat)) return;
     await this.updateMessage(msgId, (x) => { x.text = body; x.edited = true; });
     const rumor = createRumor({ kind: KIND.EDIT, content: body, tags: this.chatTags(chat, [['e', msgId]]) }, this.sk);
-    await this.deliver(rumor, this.participants(chat), { expiration: this.expirationFor(chat) });
+    await this.deliverChat(chat, rumor, { expiration: this.expirationFor(chat) });
   }
 
   async setTimer(chatId, seconds) {
@@ -477,12 +544,12 @@ export class Messenger extends Emitter {
     await this.saveChat(chat);
     await this.addSystem(chat, { event: 'timer', by: this.pubkey, value: seconds });
     const rumor = createRumor({ kind: KIND.TIMER, content: String(seconds), tags: this.chatTags(chat) }, this.sk);
-    await this.deliver(rumor, this.participants(chat));
+    await this.deliverChat(chat, rumor);
   }
 
   async sendTyping(chatId) {
     const chat = this.chats.get(chatId);
-    if (!this.settings.typing || !this.canSend(chat) || chat.request) return;
+    if (!this.settings.typing || !this.canSend(chat) || chat.request || chat.type === 'local') return;
     const last = this.lastTyping.get(chatId) || 0;
     if (Date.now() - last < 4000) return;
     this.lastTyping.set(chatId, Date.now());
@@ -619,7 +686,7 @@ export class Messenger extends Emitter {
 
   async touchChat(chat, msg, countUnread) {
     if (!chat.last || msg.ts >= chat.last.ts) {
-      chat.last = { id: msg.id, ts: msg.ts, from: msg.from, kind: msg.kind, text: msg.text || '', file: msg.file ? { n: msg.file.n, m: msg.file.m, voice: msg.file.voice } : null, info: msg.info || null };
+      chat.last = { id: msg.id, ts: msg.ts, from: msg.from, kind: msg.kind, text: msg.text || '', embed: msg.embed?.title || msg.embed?.description?.slice(0, 80) || '', file: msg.file ? { n: msg.file.n, m: msg.file.m, voice: msg.file.voice } : null, info: msg.info || null };
       chat.updatedAt = Math.max(chat.updatedAt || 0, msg.ts);
     }
     if (countUnread && !(this.activeChat === chat.id && this.visible)) chat.unread = (chat.unread || 0) + 1;
@@ -706,6 +773,7 @@ export class Messenger extends Emitter {
       case KIND.GROUP: return this.onGroup(rumor, self);
       case KIND.TYPING: return this.onTyping(rumor, self);
       case KIND.SIGNAL: return this.onSignal(rumor, self);
+      case KIND.INTERACTION: return this.onInteraction(rumor, self);
       default: return undefined;
     }
   }
@@ -716,10 +784,19 @@ export class Messenger extends Emitter {
     if (r.orphan) return this.keepOrphan(r.orphan, rumor);
     let chat = r.chat;
     if (!chat) {
-      if (!self && !this.contacts.has(r.peer)) {
-        await this.saveContact({ pubkey: r.peer, name: '', alias: '', avatar: '', about: '', relays: [], status: 'request', verified: false, addedAt: Date.now() });
+      if (!self && this.opts.autoAccept && !this.isBlocked(r.peer)) {
+        // Bots accept everyone who writes to them.
+        const known = this.contacts.get(r.peer);
+        await this.saveContact({ pubkey: r.peer, name: known?.name || '', alias: '', avatar: known?.avatar || '', about: known?.about || '', relays: known?.relays || [], status: 'accepted', verified: false, addedAt: Date.now() });
+        chat = await this.ensureDm(r.peer, false);
+        await this.sendProfile([r.peer]);
+        this.emit('new-contact', { pubkey: r.peer });
+      } else {
+        if (!self && !this.contacts.has(r.peer)) {
+          await this.saveContact({ pubkey: r.peer, name: '', alias: '', avatar: '', about: '', relays: [], status: 'request', verified: false, addedAt: Date.now() });
+        }
+        chat = await this.ensureDm(r.peer, !self && !this.isAccepted(r.peer));
       }
-      chat = await this.ensureDm(r.peer, !self && !this.isAccepted(r.peer));
     }
     if (await this.store.get('messages', rumor.id)) return;
     const fileTag = tagValue(rumor, 'file');
@@ -730,6 +807,7 @@ export class Messenger extends Emitter {
       kind: file ? 'file' : 'text',
       text: file ? clampText(tagValue(rumor, 'caption') ?? '', LIMITS.TEXT) : clampText(rumor.content, LIMITS.TEXT),
       file, replyTo: isHex64(replyTo) ? replyTo : null,
+      ...readRich((n) => tagValue(rumor, n)),
       status: self ? 'sent' : undefined, receipts: {}, reactions: {}, expiresAt: exp ? exp * 1000 : 0,
     };
     await this.store.put('messages', msg);
@@ -812,6 +890,7 @@ export class Messenger extends Emitter {
     const p = safeJson(rumor.content, {}) || {};
     if (self) {
       this.profile = { name: cleanName(p.name), about: clampText(p.about || '', LIMITS.ABOUT), avatar: cleanAvatar(p.avatar) };
+      if (p.bot) { this.profile.bot = true; this.profile.commands = cleanCommands(p.commands); }
       await this.store.setKv('profile', this.profile);
       this.emit('profile', this.profile);
       return;
@@ -823,8 +902,18 @@ export class Messenger extends Emitter {
     next.name = cleanName(p.name);
     next.about = clampText(p.about || '', LIMITS.ABOUT);
     next.avatar = cleanAvatar(p.avatar);
+    next.bot = !!p.bot;
+    next.commands = p.bot ? cleanCommands(p.commands) : [];
     next.profileAt = rumor.created_at;
+    const greetNew = this.opts.autoAccept && next.status !== 'accepted' && next.status !== 'blocked';
+    if (greetNew) next.status = 'accepted';
     await this.saveContact(next);
+    if (greetNew) {
+      // Someone added the bot: answer with the bot's profile and command list.
+      await this.ensureDm(next.pubkey, false);
+      await this.sendProfile([next.pubkey]);
+      this.emit('new-contact', { pubkey: next.pubkey });
+    }
     this.emit('chats');
   }
 
@@ -863,7 +952,7 @@ export class Messenger extends Emitter {
       chat = {
         id, gid, type: 'group', ...state, createdBy: from, unread: 0, muted: false, pinned: false, archived: false,
         timer: TIMER_OPTIONS.includes(body.ttl) ? body.ttl : 0,
-        request: !self && !this.isAccepted(from), updatedAt: this.msgTs(rumor), last: null, controlId: rumor.id,
+        request: !self && !this.isAccepted(from) && !this.opts.autoAccept, updatedAt: this.msgTs(rumor), last: null, controlId: rumor.id,
         left: !members.includes(this.pubkey),
       };
       await this.saveChat(chat);
@@ -882,6 +971,17 @@ export class Messenger extends Emitter {
     await this.saveChat(chat);
     await this.describeGroupChange(chat, before, chat, from);
     if (!chat.left) await this.shareProfileInGroup(chat, members.filter((p) => !before.members.includes(p)));
+  }
+
+  async onInteraction(rumor, self) {
+    if (self) return;
+    const msgId = tagValue(rumor, 'e');
+    if (!isHex64(msgId)) return;
+    const m = await this.store.get('messages', msgId);
+    if (!m || m.from !== this.pubkey || !m.buttons?.some((b) => b.id === rumor.content)) return;
+    const r = this.resolveChat(rumor);
+    if (r.invalid || !r.chat || r.chat.id !== m.chatId) return;
+    this.emit('interaction', { chatId: m.chatId, from: rumor.pubkey, msgId, button: rumor.content });
   }
 
   onTyping(rumor, self) {

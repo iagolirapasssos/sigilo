@@ -10,6 +10,10 @@ import { prepareImage, avatarFromFile, pickFile, VoiceRecorder } from './media.j
 import { qrCanvas, scanQr } from './qr.js';
 import { openSettings } from './settings.js';
 import { logoMark } from './logo.js';
+import { OFFICIAL_ID, officialMenu } from './official-bot.js';
+import iconList from '../fonts/icons.txt?raw';
+
+const KNOWN_ICONS = new Set(iconList.split('\n').filter(Boolean));
 
 const AUTO_DOWNLOAD = 1024 * 1024;
 
@@ -126,9 +130,9 @@ class AppUI {
     if (!l) return c.request ? t('wantsToChat') : (c.type === 'group' ? t('groupCreated') : t('e2eShort'));
     if (l.deleted) return t('deletedMessage');
     if (l.kind === 'call') return (l.info?.missed ? t('missedCall') : (l.info?.media === 'video' ? t('videoCall') : t('voiceCall')));
-    let text = l.text;
+    let text = l.text || (l.embed ? l.embed : '');
     if (l.file) text = l.file.voice ? t('voiceMessage') : (l.file.m.startsWith('image/') ? (l.text || t('photo')) : (l.text || l.file.n));
-    if (c.type === 'group' && l.from && l.from !== this.m.pubkey) text = `${this.m.displayName(l.from)}: ${text}`;
+    if (c.type === 'group' && isHex64(l.from) && l.from !== this.m.pubkey) text = `${this.m.displayName(l.from)}: ${text}`;
     return text;
   }
 
@@ -144,10 +148,10 @@ class AppUI {
       onkeydown: (e) => { if (e.key === 'Enter') this.openChat(c.id); },
       oncontextmenu: (e) => { e.preventDefault(); this.chatMenu(row, c); },
     },
-    avatar(name, this.m.chatAvatar(c), c.peer || c.gid, 'md', c.type === 'group'),
+    this.chatAvatarEl(c, 'md'),
     h('div', { class: 'row-main' },
       h('div', { class: 'row-top' },
-        h('span', { class: 'row-name' }, name, contact?.verified ? icon('verified', 'tiny accent') : null),
+        h('span', { class: 'row-name' }, name, c.official ? icon('verified', 'tiny accent fill') : null, contact?.verified ? icon('verified', 'tiny accent') : null, contact?.bot || c.official ? h('span', { class: 'pill bot' }, t('botTag')) : null),
         h('span', { class: 'row-time' }, l ? fmtListTime(l.ts) : '')),
       h('div', { class: 'row-bottom' },
         mine ? icon('done_all', 'tiny') : null,
@@ -162,6 +166,29 @@ class AppUI {
     row.addEventListener('touchend', () => clearTimeout(pressT));
     row.addEventListener('touchmove', () => clearTimeout(pressT), { passive: true });
     return row;
+  }
+
+  chatAvatarEl(chat, size) {
+    if (chat.official) { const el = logoMark(size === 'md' ? 50 : 38); el.classList.add('avatar'); return el; }
+    return avatar(this.m.chatName(chat), this.m.chatAvatar(chat), chat.peer || chat.gid, size, chat.type === 'group');
+  }
+
+  isBotChat(chat) {
+    return chat.type === 'local' || (chat.type === 'dm' && !!this.m.contacts.get(chat.peer)?.bot);
+  }
+
+  /** Commands that the slash menu offers in this chat. */
+  commandsFor(chat) {
+    if (!chat) return [];
+    if (chat.id === OFFICIAL_ID) return officialMenu().map((c) => ({ ...c, bot: 'Sigilo' }));
+    const bots = chat.type === 'group' ? chat.members.filter((p) => this.m.contacts.get(p)?.bot) : [chat.peer];
+    const out = [];
+    for (const pk of bots) {
+      const c = this.m.contacts.get(pk);
+      if (!c?.bot) continue;
+      for (const cmd of c.commands || []) out.push({ ...cmd, bot: this.m.displayName(pk) });
+    }
+    return out;
   }
 
   chatMenu(anchor, c) {
@@ -233,16 +260,17 @@ class AppUI {
 
   renderHeader(chat) {
     const name = this.m.chatName(chat);
-    const sub = chat.type === 'group'
-      ? t('membersCount', { n: chat.members.length })
-      : (this.m.contacts.get(chat.peer)?.verified ? t('verifiedContact') : t('e2eShort'));
+    const sub = chat.official ? t('officialBot')
+      : chat.type === 'group' ? t('membersCount', { n: chat.members.length })
+        : this.m.contacts.get(chat.peer)?.bot ? t('botLabel')
+          : (this.m.contacts.get(chat.peer)?.verified ? t('verifiedContact') : t('e2eShort'));
     this.subEl = h('span', { class: 'chat-sub' }, sub);
     this.subDefault = sub;
-    const canCall = this.calls.supported && this.m.canSend(chat) && !chat.request;
+    const canCall = this.calls.supported && this.m.canSend(chat) && !chat.request && !this.isBotChat(chat);
     clear(this.headerEl).append(...[
       iconBtn('arrow_back', t('back'), () => this.closeChat(), 'back-btn'),
       h('button', { class: 'chat-title', type: 'button', onclick: () => this.info(chat) },
-        avatar(name, this.m.chatAvatar(chat), chat.peer || chat.gid, 'sm', chat.type === 'group'),
+        this.chatAvatarEl(chat, 'sm'),
         h('span', { class: 'chat-title-text' }, h('span', { class: 'chat-name', 'data-testid': 'chat-name' }, name), this.subEl)),
       canCall ? iconBtn('call', t('voiceCall'), () => this.startCall('audio'), 'tid-call') : null,
       canCall ? iconBtn('videocam', t('videoCall'), () => this.startCall('video'), 'tid-video') : null,
@@ -252,6 +280,13 @@ class AppUI {
 
   chatOptions(anchor, chat) {
     const isAdmin = chat.type === 'dm' || chat.admins?.includes(this.m.pubkey);
+    if (chat.type === 'local') {
+      menu(anchor, [
+        { icon: 'help', label: t('cmd_help'), onClick: () => this.m.sendText(chat.id, '/' + officialMenu()[0].name) },
+        { icon: 'mop', label: t('clearChat'), onClick: async () => { if (await confirmDialog(t('clearChat'), t('clearChatText'), t('clear'), true)) this.m.clearChat(chat.id); } },
+      ]);
+      return;
+    }
     menu(anchor, [
       { icon: 'info', label: chat.type === 'group' ? t('groupInfo') : t('contactInfo'), onClick: () => this.info(chat) },
       isAdmin && this.m.canSend(chat) ? { icon: 'timer', label: t('disappearing'), onClick: () => this.timerDialog(chat) } : null,
@@ -300,11 +335,18 @@ class AppUI {
     if (!this.m.canSend(chat)) { this.composerEl.hidden = true; return; }
     this.composerEl.hidden = false;
     this.replyBar = h('div', { class: 'reply-bar', hidden: true });
+    this.cmdMenu = h('div', { class: 'cmd-menu', role: 'listbox', hidden: true, 'data-testid': 'cmd-menu' });
+    this.cmdIndex = 0;
     this.progressEl = h('div', { class: 'upload-progress', hidden: true });
     this.inputEl = h('textarea', {
       class: 'msg-input', rows: 1, placeholder: t('typeMessage'), 'aria-label': t('typeMessage'), maxlength: LIMITS.TEXT, 'data-testid': 'composer',
-      oninput: () => { this.autoGrow(); this.updateSendBtn(); if (this.inputEl.value) this.m.sendTyping(chat.id).catch(() => {}); },
+      oninput: () => { this.autoGrow(); this.updateSendBtn(); this.updateCmdMenu(); if (this.inputEl.value) this.m.sendTyping(chat.id).catch(() => {}); },
       onkeydown: (e) => {
+        if (!this.cmdMenu.hidden && this.cmdItems?.length) {
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); this.cmdIndex = (this.cmdIndex + (e.key === 'ArrowDown' ? 1 : -1) + this.cmdItems.length) % this.cmdItems.length; this.drawCmdMenu(); return; }
+          if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); this.pickCommand(this.cmdItems[this.cmdIndex]); return; }
+          if (e.key === 'Escape') { this.cmdMenu.hidden = true; return; }
+        }
         if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && window.matchMedia('(pointer: fine)').matches) { e.preventDefault(); this.send(); }
         if (e.key === 'Escape') this.cancelReply();
       },
@@ -320,10 +362,44 @@ class AppUI {
       { icon: 'photo_camera', label: t('camera'), onClick: async () => { const f = await pickFile('image/*', 'environment'); if (f) this.sendPicked(f); } },
       { icon: 'description', label: t('document'), onClick: async () => { const f = await pickFile('*/*'); if (f) this.sendPicked(f); } },
     ]));
-    this.composerEl.append(this.replyBar, this.progressEl, h('div', { class: 'composer-row' }, attach, this.inputEl, this.sendBtn));
+    const cmdBtn = this.commandsFor(chat).length ? iconBtn('terminal', t('commands'), () => { this.inputEl.value = '/'; this.inputEl.focus(); this.updateCmdMenu(); this.updateSendBtn(); }, 'tid-cmd') : null;
+    this.composerEl.append(this.cmdMenu, this.replyBar, this.progressEl, h('div', { class: 'composer-row' }, ...[attach, cmdBtn, this.inputEl, this.sendBtn].filter(Boolean)));
     this.updateSendBtn();
     this.msgList.addEventListener('dragover', (e) => e.preventDefault());
     this.msgList.ondrop = (e) => { e.preventDefault(); const f = e.dataTransfer?.files?.[0]; if (f) this.sendPicked(f); };
+  }
+
+  updateCmdMenu() {
+    const v = this.inputEl.value;
+    const m = /^[/\\]([a-z0-9_-]*)$/i.exec(v);
+    const chat = this.m.chats.get(this.chatId);
+    if (!m || !chat) { this.cmdMenu.hidden = true; return; }
+    const q = m[1].toLowerCase();
+    this.cmdItems = this.commandsFor(chat).filter((c) => c.name.startsWith(q)).slice(0, 25);
+    this.cmdIndex = Math.min(this.cmdIndex, Math.max(0, this.cmdItems.length - 1));
+    this.drawCmdMenu();
+  }
+
+  drawCmdMenu() {
+    clear(this.cmdMenu);
+    if (!this.cmdItems?.length) { this.cmdMenu.hidden = true; return; }
+    this.cmdMenu.hidden = false;
+    this.cmdItems.forEach((c, i) => this.cmdMenu.append(h('button', {
+      type: 'button', role: 'option', class: 'cmd-item' + (i === this.cmdIndex ? ' on' : ''), 'aria-selected': String(i === this.cmdIndex),
+      onmousedown: (e) => { e.preventDefault(); this.pickCommand(c); },
+    },
+    icon('terminal', 'tiny'),
+    h('span', { class: 'cmd-name' }, '/' + c.name, (c.options || []).map((o) => h('span', { class: 'cmd-opt' }, ` <${o.name}>`))),
+    h('span', { class: 'cmd-desc' }, c.description || ''),
+    h('span', { class: 'cmd-bot' }, c.bot || ''))));
+    this.cmdMenu.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  pickCommand(c) {
+    this.inputEl.value = '/' + c.name + ' ';
+    this.cmdMenu.hidden = true;
+    this.inputEl.focus();
+    this.updateSendBtn();
   }
 
   autoGrow() {
@@ -357,6 +433,7 @@ class AppUI {
       return;
     }
     const replyTo = this.replyTo; this.cancelReply();
+    if (this.cmdMenu) this.cmdMenu.hidden = true;
     await this.m.sendText(chatId, text, { replyTo });
     this.inputEl.focus();
   }
@@ -525,7 +602,7 @@ class AppUI {
     }
     const mine = msg.from === this.m.pubkey;
     const bubble = h('div', { class: 'bubble' });
-    if (chat?.type === 'group' && !mine) bubble.append(h('div', { class: 'sender', style: { color: nameColor(msg.from) } }, this.m.displayName(msg.from)));
+    if (chat?.type === 'group' && !mine) bubble.append(h('div', { class: 'sender', style: { color: nameColor(msg.from) } }, this.m.displayName(msg.from), this.m.contacts.get(msg.from)?.bot ? h('span', { class: 'pill bot' }, t('botTag')) : null));
     if (msg.replyTo && !msg.deleted) {
       const q = h('button', { type: 'button', class: 'quote', onclick: () => this.jumpTo(msg.replyTo) }, h('strong', {}, '…'), h('span', {}, ''));
       this.m.store.get('messages', msg.replyTo).then((orig) => {
@@ -539,7 +616,14 @@ class AppUI {
       bubble.append(this.fileEl(msg));
       if (msg.text) bubble.append(textEl(msg.text));
     } else {
-      bubble.append(textEl(msg.text));
+      if (msg.text) bubble.append(textEl(msg.text));
+      if (msg.embed) bubble.append(embedEl(msg.embed));
+      if (msg.buttons?.length) {
+        bubble.append(h('div', { class: 'bot-buttons' }, msg.buttons.map((b) => h('button', {
+          type: 'button', class: 'btn small ' + (b.style === 'primary' ? 'primary' : b.style === 'danger' ? 'danger-ghost' : 'ghost'), 'data-testid': 'bot-button',
+          onclick: () => this.m.pressButton(msg.chatId, msg.id, b.id).catch(() => toast(t('actionFailed'), 'error')),
+        }, b.icon && KNOWN_ICONS.has(b.icon) ? icon(b.icon) : null, h('span', {}, b.label)))));
+      }
     }
     bubble.append(h('span', { class: 'meta' },
       msg.expiresAt ? icon('timer', 'tiny') : null,
@@ -694,7 +778,13 @@ class AppUI {
 
   /* ---------------------------------------------------------------- dialogs */
 
-  info(chat) { if (chat.type === 'group') this.groupInfo(chat); else this.contactInfo(chat.peer); }
+  info(chat) {
+    if (chat.type === 'local') {
+      modal('Sigilo', h('div', { class: 'profile-card' }, logoMark(96), h('h3', {}, 'Sigilo', icon('verified', 'accent fill')), h('p', { class: 'muted' }, t('officialBotAbout'))));
+      return;
+    }
+    if (chat.type === 'group') this.groupInfo(chat); else this.contactInfo(chat.peer);
+  }
 
   async contactInfo(pk) {
     const c = this.m.contacts.get(pk) || { pubkey: pk };
@@ -843,16 +933,30 @@ class AppUI {
     this.openChat(chat.id);
   }
 
-  settings() { openSettings(this.m, this.calls, this.hooks); }
+  settings(start) { openSettings(this.m, this.calls, this.hooks, start); }
 }
 
-function textEl(text) {
-  const el = h('div', { class: 'text', dir: 'auto' });
-  for (const p of splitLinks(text || '')) {
-    if (p.link) el.append(h('a', { href: p.link, target: '_blank', rel: 'noopener noreferrer nofollow' }, p.link));
-    else el.append(p.text);
-  }
+function textEl(text, cls = 'text') {
+  const el = h('div', { class: cls, dir: 'auto' });
+  // **bold** and links; everything else is plain text.
+  const parts = String(text || '').split(/\*\*([^*\n]+)\*\*/g);
+  parts.forEach((part, i) => {
+    const target = i % 2 ? el.appendChild(h('strong')) : el;
+    for (const p of splitLinks(part)) {
+      if (p.link) target.append(h('a', { href: p.link, target: '_blank', rel: 'noopener noreferrer nofollow' }, p.link));
+      else target.append(p.text);
+    }
+  });
   return el;
+}
+
+function embedEl(e) {
+  return h('div', { class: 'embed', style: { borderLeftColor: e.color || 'var(--accent)' }, 'data-testid': 'embed' },
+    e.title ? h('div', { class: 'embed-title' }, e.title) : null,
+    e.description ? textEl(e.description, 'embed-desc') : null,
+    e.fields?.length ? h('div', { class: 'embed-fields' }, e.fields.map((f) => h('div', { class: 'embed-field' + (f.inline ? ' inline' : '') },
+      f.name ? h('div', { class: 'embed-fname' }, f.name) : null, f.value ? textEl(f.value, 'embed-fvalue') : null))) : null,
+    e.footer ? h('div', { class: 'embed-footer' }, e.footer) : null);
 }
 
 function nameColor(pk) {

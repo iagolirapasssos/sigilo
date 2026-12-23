@@ -36,6 +36,7 @@ export const KIND = {
   DELETE: 7926,
   EDIT: 7927,
   TIMER: 7928, // disappearing-messages setting
+  INTERACTION: 7929, // button press on a bot message (sent only to the bot)
 };
 
 export const LIMITS = {
@@ -47,6 +48,8 @@ export const LIMITS = {
   CHUNK_BYTES: 44 * 1024,
   GROUP_MEMBERS: 64,
   CALL_PARTICIPANTS: 8,
+  BOT_COMMANDS: 50,
+  BUTTONS: 5,
   SIGNAL_MAX_AGE: 90, // seconds
   WRAP_SKEW: 2 * 24 * 3600 + 600, // NIP-59 randomises outer timestamps up to two days back
 };

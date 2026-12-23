@@ -153,3 +153,46 @@ test('keeps the key encrypted and restores from a backup', async ({ browser }) =
   await dan.page.screenshot({ path: `${shots}/10-settings-en.png` });
   await dan.context.close();
 });
+
+test('official bot, slash commands and a bot made without code', async ({ browser }) => {
+  const eva = await newUser(browser, 'Eva', { locale: 'pt-BR' });
+  const page = eva.page;
+  await page.getByTestId('chat-row').filter({ hasText: 'Sigilo' }).click();
+  await expect(page.getByTestId('embed').first()).toBeVisible();
+
+  // Typing "/" opens the command menu; "\\" works too.
+  await page.getByTestId('composer').fill('/da');
+  await expect(page.getByTestId('cmd-menu')).toContainText('/dado');
+  await page.getByTestId('composer').press('Enter');
+  await expect(page.getByTestId('composer')).toHaveValue('/dado ');
+  await page.getByTestId('composer').fill('/dado 20');
+  await page.getByTestId('send').click();
+  await expect(page.getByTestId('embed').filter({ hasText: 'de 1 a 20' })).toBeVisible();
+  await page.getByTestId('composer').fill('\\moeda');
+  await page.getByTestId('send').click();
+  await expect(page.getByTestId('embed').filter({ hasText: /Cara|Coroa/ })).toBeVisible();
+  await page.getByTestId('bot-button').filter({ hasText: 'De novo' }).last().click();
+  await expect(page.getByTestId('embed').filter({ hasText: /Cara|Coroa/ })).toHaveCount(2);
+  await checkIcons(page);
+  await page.screenshot({ path: `${shots}/11-official-bot-pt.png` });
+
+  // /novobot opens the bot creator.
+  await page.getByTestId('composer').fill('/novobot');
+  await page.getByTestId('send').click();
+  await page.getByTestId('bot-name').fill('Eco');
+  await page.getByTestId('cmd-name').first().fill('eco');
+  await page.getByTestId('cmd-reply').first().fill('Você disse: {args}');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${shots}/12-bot-builder-pt.png` });
+  await page.locator('.modal .btn.primary').last().click();
+  await expect(page.getByTestId('chat-name')).toHaveText('Eco');
+  // The new bot runs in this browser and answers over the relay.
+  await expect(page.locator('.tid-cmd')).toBeVisible({ timeout: 20000 });
+  await page.getByTestId('composer').fill('/');
+  await expect(page.getByTestId('cmd-menu')).toContainText('/eco');
+  await page.getByTestId('composer').fill('/eco olá mundo');
+  await page.getByTestId('send').click();
+  await expect(page.getByTestId('msg').filter({ hasText: 'Você disse: olá mundo' })).toBeVisible({ timeout: 20000 });
+  await page.screenshot({ path: `${shots}/13-own-bot-pt.png` });
+  await eva.context.close();
+});

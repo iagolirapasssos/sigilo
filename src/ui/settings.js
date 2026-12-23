@@ -7,6 +7,7 @@ import { isRelayUrl } from '../core/invite.js';
 import { avatarFromFile, pickFile } from './media.js';
 import { applyTheme } from './theme.js';
 import { isNative, nativeNotifyPermission } from './platform.js';
+import { botsPane } from './botbuilder.js';
 
 export const REPO_URL = 'https://github.com/iagolirapasssos/sigilo';
 
@@ -14,13 +15,14 @@ const toggle = (label, checked, onChange, hint, testid) => h('label', { class: '
   h('input', { type: 'checkbox', checked, onchange: (e) => onChange(e.target.checked), 'data-testid': testid }),
   h('span', { class: 'grow' }, label, hint ? h('small', { class: 'muted block' }, hint) : null));
 
-export function openSettings(m, calls, hooks) {
+export function openSettings(m, calls, hooks, start = 'profile') {
   const nav = h('nav', { class: 'settings-nav' });
   const pane = h('div', { class: 'settings-pane' });
   const sections = {
     profile: [t('profile'), 'account_circle', profilePane],
     account: [t('accountBackup'), 'key', accountPane],
     privacy: [t('privacy'), 'shield_lock', privacyPane],
+    bots: [t('bots'), 'smart_toy', (mm, cc, hk, rr) => botsPane(hk.botHost, hk.ui, rr)],
     calls: [t('callsTurn'), 'call', callsPane],
     network: [t('network'), 'hub', networkPane],
     appearance: [t('appearance'), 'palette', appearancePane],
@@ -35,7 +37,7 @@ export function openSettings(m, calls, hooks) {
     nav.append(h('button', { type: 'button', 'data-key': key, onclick: () => show(key) }, icon(ic), h('span', {}, label)));
   }
   modal(t('settings'), h('div', { class: 'settings' }, nav, pane), { wide: true });
-  show('profile');
+  show(sections[start] ? start : 'profile');
 }
 
 function profilePane(m) {

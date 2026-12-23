@@ -5,8 +5,9 @@ import { en, pt, es } from '../../src/ui/strings.js';
 const files = ['src/main.js', ...readdirSync('src/ui').map((f) => 'src/ui/' + f)];
 const used = new Set();
 for (const f of files) for (const m of readFileSync(f, 'utf8').matchAll(/\bt\('([a-zA-Z0-9_]+)'/g)) used.add(m[1]);
-for (const k of ['react_like', 'react_love', 'react_haha', 'react_wow', 'react_sad', 'react_party', 'timer5m', 'timer1h', 'timer1d', 'timer1w']) used.add(k);
+for (const k of [...['help','invite','backup','security','status','newbot','mybots','theme','language','dice','coin','pick','about'].map((x) => 'cmd_' + x), 'react_like', 'react_love', 'react_haha', 'react_wow', 'react_sad', 'react_party', 'timer5m', 'timer1h', 'timer1d', 'timer1w']) used.add(k);
 used.delete('react_');
+used.delete('cmd_');
 
 describe('translations', () => {
   it('every text used in the interface exists in English, Portuguese and Spanish', () => {
