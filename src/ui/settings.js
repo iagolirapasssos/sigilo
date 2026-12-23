@@ -36,7 +36,7 @@ export function openSettings(m, calls, hooks, start = 'profile') {
   for (const [key, [label, ic]] of Object.entries(sections)) {
     nav.append(h('button', { type: 'button', 'data-key': key, onclick: () => show(key) }, icon(ic), h('span', {}, label)));
   }
-  modal(t('settings'), h('div', { class: 'settings' }, nav, pane), { wide: true });
+  modal(t('settings'), h('div', { class: 'settings' }, nav, pane), { wide: true, max: true });
   show(sections[start] ? start : 'profile');
 }
 

@@ -61,9 +61,9 @@ export function toast(text, kind = '') {
 }
 
 /** Opens a modal dialog. Returns { el, close }. */
-export function modal(title, body, { actions = [], wide = false, onClose } = {}) {
+export function modal(title, body, { actions = [], wide = false, max = false, onClose } = {}) {
   const prev = document.activeElement;
-  const box = h('div', { class: 'modal' + (wide ? ' wide' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': title });
+  const box = h('div', { class: 'modal' + (wide ? ' wide' : '') + (max ? ' max' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': title });
   const back = h('div', { class: 'modal-back', onclick: (e) => { if (e.target === back) close(); } }, box);
   const close = () => {
     back.remove();
