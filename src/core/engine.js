@@ -197,6 +197,7 @@ export class Messenger extends Emitter {
     } else {
       await this.sendProfile(chat.members.filter((p) => p !== this.pubkey));
     }
+    if (this.activeChat === chatId && this.visible) await this.markRead(chatId);
   }
 
   async setBlocked(pk, blocked) {

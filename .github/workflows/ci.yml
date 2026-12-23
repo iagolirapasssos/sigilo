@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      print_screens:
+        description: Print the e2e screenshots into the log (base64)
+        type: boolean
+        default: false
 
 jobs:
   test:
@@ -34,3 +39,6 @@ jobs:
             test-results/
             playwright-report/
           retention-days: 14
+      - name: Print screenshots
+        if: ${{ always() && inputs.print_screens }}
+        run: for f in test-results/screens/*.png; do echo "SHOT $f $(base64 -w0 "$f")"; done
