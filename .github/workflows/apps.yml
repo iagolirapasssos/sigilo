@@ -1,0 +1,198 @@
+name: Build apps (Android, iOS, Windows, macOS, Linux)
+
+# Runs when the version in package.json changes on main (npm version + push),
+# or by hand from the Actions tab. A new version also gets a tag and a GitHub Release.
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apps-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      code: ${{ steps.v.outputs.code }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(node -p "require('./package.json').version")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          IFS=. read -r a b c <<< "$v"
+          echo "code=$((a * 10000 + b * 100 + c))" >> "$GITHUB_OUTPUT"
+          if gh api "repos/${{ github.repository }}/git/ref/tags/v$v" >/dev/null 2>&1; then
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: dist
+
+  android:
+    needs: [version, web]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: dist
+      - run: npx cap sync android && node scripts/patch-native.mjs
+      - name: Signing key (optional)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/sigilo.jks"
+            echo "SIGILO_KEYSTORE=$RUNNER_TEMP/sigilo.jks" >> "$GITHUB_ENV"
+          fi
+      - name: Build APK and AAB
+        working-directory: android
+        env:
+          SIGILO_VERSION_NAME: ${{ needs.version.outputs.version }}
+          SIGILO_VERSION_CODE: ${{ needs.version.outputs.code }}
+          SIGILO_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SIGILO_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SIGILO_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          mkdir -p ../out
+          if [ -n "$SIGILO_KEYSTORE" ]; then
+            ./gradlew --no-daemon assembleRelease bundleRelease
+            cp app/build/outputs/apk/release/app-release.apk "../out/Sigilo-${SIGILO_VERSION_NAME}-android.apk"
+            cp app/build/outputs/bundle/release/app-release.aab "../out/Sigilo-${SIGILO_VERSION_NAME}-android.aab"
+          else
+            ./gradlew --no-daemon assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk "../out/Sigilo-${SIGILO_VERSION_NAME}-android-test.apk"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: out/*
+
+  ios:
+    needs: [version, web]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Use the newest Xcode
+        run: |
+          x=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          echo "Using $x"
+          sudo xcode-select -s "$x"
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: dist
+      - run: npx cap sync ios && node scripts/patch-native.mjs
+      - name: Build (unsigned)
+        env:
+          V: ${{ needs.version.outputs.version }}
+          C: ${{ needs.version.outputs.code }}
+        run: |
+          mkdir -p out
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphonesimulator \
+            -derivedDataPath build/sim MARKETING_VERSION="$V" CURRENT_PROJECT_VERSION="$C" CODE_SIGNING_ALLOWED=NO build
+          (cd build/sim/Build/Products/Release-iphonesimulator && zip -qry "$GITHUB_WORKSPACE/out/Sigilo-$V-ios-simulator.zip" App.app)
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos \
+            -derivedDataPath build/device MARKETING_VERSION="$V" CURRENT_PROJECT_VERSION="$C" CODE_SIGNING_ALLOWED=NO build
+          mkdir -p Payload && cp -R build/device/Build/Products/Release-iphoneos/App.app Payload/
+          zip -qry "out/Sigilo-$V-ios-unsigned.ipa" Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios
+          path: out/*
+
+  desktop:
+    needs: [version, web]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: dist
+      - name: Build installers
+        working-directory: desktop
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          npm pkg set version=${{ needs.version.outputs.version }}
+          npm install --no-audit --no-fund
+          npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.os }}
+          path: |
+            desktop/release/*.exe
+            desktop/release/*.dmg
+            desktop/release/*.AppImage
+            desktop/release/*.deb
+
+  release:
+    needs: [version, android, ios, desktop]
+    if: ${{ needs.version.outputs.release == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+          pattern: '{android,ios,desktop-*}'
+      - name: Create tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.version.outputs.version }}
+        run: |
+          ls -la files
+          gh release create "v$V" files/* --target "${{ github.sha }}" --title "Sigilo $V" --generate-notes

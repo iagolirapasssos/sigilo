@@ -1,0 +1,41 @@
+{
+  "name": "sigilo-desktop",
+  "productName": "Sigilo",
+  "version": "1.0.0",
+  "description": "Sigilo: end-to-end encrypted messenger with voice and video calls",
+  "main": "main.cjs",
+  "author": "Francisco Iago Lira Passos",
+  "license": "SEE LICENSE IN LICENSE",
+  "private": true,
+  "scripts": {
+    "prepare-app": "node ../scripts/copy-web.mjs",
+    "start": "npm run prepare-app && electron .",
+    "dist": "npm run prepare-app && electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "io.github.iagolirapasssos.sigilo",
+    "productName": "Sigilo",
+    "artifactName": "Sigilo-${version}-${os}-${arch}.${ext}",
+    "directories": { "output": "release", "buildResources": "build" },
+    "files": ["main.cjs", "app/**/*", "build/icon.png"],
+    "extraMetadata": { "main": "main.cjs" },
+    "mac": {
+      "category": "public.app-category.social-networking",
+      "target": [{ "target": "dmg", "arch": ["universal"] }],
+      "hardenedRuntime": true,
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "entitlements": "build/entitlements.mac.plist",
+      "extendInfo": {
+        "NSCameraUsageDescription": "Sigilo uses the camera for video calls and scanning contact codes.",
+        "NSMicrophoneUsageDescription": "Sigilo uses the microphone for calls and voice messages."
+      }
+    },
+    "win": { "target": [{ "target": "nsis", "arch": ["x64", "arm64"] }] },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "perMachine": false },
+    "linux": { "category": "Network;InstantMessaging", "target": ["AppImage", "deb"], "maintainer": "Francisco Iago Lira Passos" }
+  }
+}

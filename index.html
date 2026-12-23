@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en" class="booting">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self' wss: ws://localhost:* ws://127.0.0.1:*; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'" />
+  <meta name="referrer" content="no-referrer" />
+  <meta name="theme-color" content="#0f8f7e" />
+  <meta name="description" content="Sigilo: private chats, groups and voice and video calls, end-to-end encrypted, right in your browser. No phone number, no server." />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Sigilo" />
+  <meta property="og:title" content="Sigilo — encrypted messenger" />
+  <meta property="og:description" content="Private chats, groups and calls, end-to-end encrypted. Free and open source." />
+  <meta property="og:image" content="./icons/icon-512.png" />
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <title>Sigilo</title>
+</head>
+<body>
+  <div id="app" aria-live="polite"></div>
+  <noscript>Sigilo needs JavaScript to encrypt your messages on your device.</noscript>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

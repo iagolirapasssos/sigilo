@@ -1,0 +1,57 @@
+{
+  "name": "sigilo",
+  "version": "1.0.0",
+  "description": "Sigilo: end-to-end encrypted messenger with private chats, groups and voice/video calls. Runs in the browser, no server.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "test:all": "vitest run && vite build && playwright test",
+    "icons": "node scripts/icons.mjs",
+    "make-icons": "node scripts/make-icons.mjs",
+    "cap:sync": "vite build && cap sync && node scripts/patch-native.mjs",
+    "android:open": "cap open android",
+    "ios:open": "cap open ios",
+    "desktop": "vite build && cd desktop && npm install && npm start"
+  },
+  "keywords": [
+    "messenger",
+    "end-to-end-encryption",
+    "webrtc",
+    "nostr",
+    "pwa",
+    "chat"
+  ],
+  "author": "Francisco Iago Lira Passos",
+  "license": "SEE LICENSE IN LICENSE",
+  "dependencies": {
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/local-notifications": "^9.0.1",
+    "@noble/hashes": "^2.0.1",
+    "idb": "^8.0.4",
+    "jsqr": "^1.4.0",
+    "nostr-tools": "^2.26.1",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/cli": "^9.2.1",
+    "@capacitor/ios": "^9.2.1",
+    "@playwright/test": "^1.66.1",
+    "fake-indexeddb": "^6.2.9",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2",
+    "ws": "^8.23.4"
+  },
+  "type": "module",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/iagolirapasssos/sigilo.git"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
