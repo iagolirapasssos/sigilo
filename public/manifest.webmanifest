@@ -2,7 +2,7 @@
   "name": "Sigilo \u2014 encrypted messenger",
   "short_name": "Sigilo",
   "description": "Private chats, groups and voice and video calls, end-to-end encrypted.",
-  "id": "./",
+  "id": "/sigilo/",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
